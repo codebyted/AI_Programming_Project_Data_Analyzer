@@ -8,32 +8,33 @@ import streamlit as st
 # ===========================
 # Basic Page Config & Styling
 # ===========================
-st.set_page_config(page_title="Data Cleaner & Analyzer", layout="wide")
+def render_header():
+    st.set_page_config(page_title="Data Cleaner & Analyzer", layout="wide")
 
-st.markdown(
-    """
-    <style>
-    .main-title {
-        font-size: 32px;
-        font-weight: 700;
-        text-align: center;
-        margin-bottom: 0.5rem;
-    }
-    .subtitle {
-        text-align: center;
-        color: #666666;
-        margin-bottom: 1.5rem;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+    st.markdown(
+        """
+        <style>
+        .main-title {
+            font-size: 32px;
+            font-weight: 700;
+            text-align: center;
+            margin-bottom: 0.5rem;
+        }
+        .subtitle {
+            text-align: center;
+            color: #666666;
+            margin-bottom: 1.5rem;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
-st.markdown("<div class='main-title'>📊 Data Cleaning & Analysis App</div>", unsafe_allow_html=True)
-st.markdown(
-    "<div class='subtitle'>Upload CSV or JSON → Clean → Analyze → Visualize</div>",
-    unsafe_allow_html=True,
-)
+    st.markdown("<div class='main-title'>📊 Data Cleaning & Analysis App</div>", unsafe_allow_html=True)
+    st.markdown(
+        "<div class='subtitle'>Upload CSV or JSON → Clean → Analyze → Visualize</div>",
+        unsafe_allow_html=True,
+    )
 
 
 # ===========================
@@ -65,7 +66,7 @@ def show_missing_values(df: pd.DataFrame):
     st.subheader("Missing Values per Column")
     missing = df.isna().sum()
     missing_df = pd.DataFrame({"Column": missing.index, "Missing Values": missing.values})
-    st.dataframe(missing_df, use_container_width=True)
+    st.dataframe(missing_df, width="stretch")
 
 
 def clean_data(df: pd.DataFrame) -> pd.DataFrame:
@@ -91,20 +92,27 @@ def clean_data(df: pd.DataFrame) -> pd.DataFrame:
     # Remove duplicate rows
     df_clean = df_clean.drop_duplicates().reset_index(drop=True)
 
-    # Try to convert columns to more suitable dtypes where possible
+    # Try to convert text columns to numbers or dates when every value fits.
+    # pandas 3 stores text as the "str" dtype (not object) and removed
+    # errors="ignore" and infer_datetime_format, so each conversion is tried
+    # explicitly and skipped if it fails.
     for col in df_clean.columns:
-        # Try numeric conversion
-        if df_clean[col].dtype == object:
-            # Try numeric
-            converted_num = pd.to_numeric(df_clean[col], errors="ignore")
-            if not (converted_num.dtypes == object):
-                df_clean[col] = converted_num
-                continue
+        series = df_clean[col]
+        if not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
+            continue
 
-            # Try datetime
-            converted_dt = pd.to_datetime(df_clean[col], errors="ignore", infer_datetime_format=True)
-            if not (isinstance(converted_dt.dtype, pd.core.dtypes.dtypes.DatetimeTZDtype) or converted_dt.dtype == object):
-                df_clean[col] = converted_dt
+        try:
+            df_clean[col] = pd.to_numeric(series)
+            continue
+        except (ValueError, TypeError):
+            pass
+
+        try:
+            converted_dt = pd.to_datetime(series, format="mixed")
+        except (ValueError, TypeError, OverflowError):
+            continue
+        if not isinstance(converted_dt.dtype, pd.DatetimeTZDtype):
+            df_clean[col] = converted_dt
 
     return df_clean
 
@@ -120,11 +128,11 @@ def show_data_analysis(df: pd.DataFrame):
     # Data types
     st.markdown("**Column Data Types**")
     dtypes_df = pd.DataFrame({"Column": df.columns, "Type": df.dtypes.astype(str)})
-    st.dataframe(dtypes_df, use_container_width=True)
+    st.dataframe(dtypes_df, width="stretch")
 
     # Descriptive statistics
     st.markdown("**Descriptive Statistics (Numeric Columns)**")
-    st.dataframe(df.describe().T, use_container_width=True)
+    st.dataframe(df.describe().T, width="stretch")
 
     # Unique value counts for categorical columns
     categorical_cols = df.select_dtypes(exclude=[np.number]).columns
@@ -134,7 +142,7 @@ def show_data_analysis(df: pd.DataFrame):
         unique_df = pd.DataFrame(
             {"Column": list(unique_counts.keys()), "Unique Values": list(unique_counts.values())}
         )
-        st.dataframe(unique_df, use_container_width=True)
+        st.dataframe(unique_df, width="stretch")
     else:
         st.info("No categorical columns detected for unique value counts.")
 
@@ -143,7 +151,7 @@ def show_data_analysis(df: pd.DataFrame):
     if numeric_cols.shape[1] > 1:
         st.markdown("**Correlation Matrix (Numeric Columns)**")
         corr = numeric_cols.corr()
-        st.dataframe(corr, use_container_width=True)
+        st.dataframe(corr, width="stretch")
     else:
         st.info("Not enough numeric columns to compute a correlation matrix.")
 
@@ -192,12 +200,20 @@ def show_visualizations(df: pd.DataFrame):
 # Main App Logic
 # ===========================
 def main():
+    render_header()
+
     st.sidebar.title("Upload Data")
     uploaded_file = st.sidebar.file_uploader("Upload CSV or JSON file", type=["csv", "json"])
 
     if uploaded_file is None:
         st.info("👆 Please upload a CSV or JSON file to begin.")
         return
+
+    # Forget cleaned data from a previously uploaded file
+    file_id = f"{uploaded_file.name}:{uploaded_file.size}"
+    if st.session_state.get("cleaned_for") != file_id:
+        st.session_state.pop("cleaned_df", None)
+        st.session_state["cleaned_for"] = file_id
 
     # Load dataset
     df = load_dataset(uploaded_file)
@@ -206,7 +222,7 @@ def main():
         return
 
     st.subheader("Raw Data Preview")
-    st.dataframe(df.head(), use_container_width=True)
+    st.dataframe(df.head(), width="stretch")
 
     # Missing values overview
     show_missing_values(df)
@@ -217,7 +233,7 @@ def main():
         cleaned_df = clean_data(df)
         st.success("Data cleaning completed.")
         st.subheader("Cleaned Data Preview")
-        st.dataframe(cleaned_df.head(), use_container_width=True)
+        st.dataframe(cleaned_df.head(), width="stretch")
 
         # Save in session state for further analysis/visualization
         st.session_state["cleaned_df"] = cleaned_df
@@ -225,7 +241,7 @@ def main():
         st.info("Click **Clean Data** to perform cleaning before analysis.")
         if "cleaned_df" in st.session_state:
             st.subheader("Last Cleaned Data Preview")
-            st.dataframe(st.session_state["cleaned_df"].head(), use_container_width=True)
+            st.dataframe(st.session_state["cleaned_df"].head(), width="stretch")
 
     # Use cleaned data if available, else raw
     df_for_analysis = st.session_state.get("cleaned_df", df)
