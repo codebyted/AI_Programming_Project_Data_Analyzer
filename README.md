@@ -50,6 +50,8 @@ data-cleaner-app/
 │
 ├── app.py              # Main Streamlit application
 ├── requirements.txt    # Python dependencies
+├── tests/              # pytest tests for the cleaning logic
+├── *.csv               # Sample datasets to try (Netflix, Spotify, fraud, YouTube, AAPL)
 └── README.md           # Project documentation
 ```
 
@@ -59,7 +61,7 @@ data-cleaner-app/
 
 ### 1️⃣ Python Version
 
-* **Python 3.9 – 3.11 (recommended)**
+* **Python 3.10 or newer** (works with pandas 2 and pandas 3)
 
 Check your version:
 
@@ -162,12 +164,22 @@ http://localhost:8501
 
 * Duplicate rows are removed
 * Index is reset
-* Columns are converted to:
+* Text columns are converted to:
 
-  * Numeric (if possible)
-  * Datetime (if detected)
+  * Numeric, when every value is a number
+  * Datetime, when every value is a date
+  * Otherwise they stay as text
 
 ---
+
+## 🧪 Tests
+
+```bash
+pip install pytest
+pytest
+```
+
+The tests run the cleaning step on every sample CSV in the repository.
 
 ## 📈 Visualizations
 
